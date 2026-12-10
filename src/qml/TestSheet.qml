@@ -5,7 +5,7 @@ import "Style.js" as Style
 
 // A tier test, one question at a time. 80% passes the tier and moves the
 // subject up. Multiple choice is marked on this computer; written answers
-// are marked by Claude, or by you against the model answer when the subject
+// are marked by the AI model, or by you against the model answer when the subject
 // is sensitive or there's no API key.
 Sheet {
     id: sheet
@@ -205,7 +205,7 @@ Sheet {
         spacing: 14
         BusyIndicator { Layout.alignment: Qt.AlignHCenter; running: sheet.stage === "marking" }
         Text { Layout.alignment: Qt.AlignHCenter; text: qsTr("Marking your answers…"); color: theme.textStrong; font.pixelSize: 16; font.weight: Font.DemiBold }
-        Text { Layout.alignment: Qt.AlignHCenter; text: qsTr("Claude is reading your written answers. This takes a few seconds."); color: theme.textMuted; font.pixelSize: 13 }
+        Text { Layout.alignment: Qt.AlignHCenter; text: qsTr("%1 is reading your written answers. This can take a little while.").arg(ai.name); color: theme.textMuted; font.pixelSize: 13 }
     }
 
     // ---------------------------------------------------------- self-mark

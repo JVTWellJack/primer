@@ -4,7 +4,7 @@ Capture what you hear at work and learn it from the basics up.
 
 ![A subject in Primer, on its Understand tier](docs/subject.png)
 
-Someone in a meeting says "webhook". Press a key, type it, carry on. Claude turns
+Someone in a meeting says "webhook". Press a key, type it, carry on. An AI model turns
 it into a subject with five tiers, each with study notes, checked videos and
 docs, and a test. Pass a tier's test (80%) to move up.
 
@@ -48,19 +48,43 @@ The program is `build/primer` (`build\primer.exe` on Windows). On Linux the
 build also needs the `libsecret` development files. If QtKeychain isn't
 installed, the build downloads and builds a pinned copy.
 
-## Set up the API key
+## Choose an AI model
 
-Create a key just for Primer at console.anthropic.com, ideally in its own
-workspace with a monthly spend limit. Then either paste it in Settings, or:
+Pick one in Settings, under AI model, or from the command line:
+
+| Provider | What you need | Finds resources by |
+|---|---|---|
+| **Claude API key** (default) | A key from console.anthropic.com | Web search |
+| **Claude plan, via Claude Code** | [Claude Code](https://claude.com/claude-code) installed and signed in to your Pro or Max plan | Web search |
+| **OpenAI-compatible or local** | A server address and model: Ollama, LM Studio, llama.cpp, vLLM, OpenAI, Gemini, OpenRouter, Groq… | Suggesting well-known links |
 
 ```sh
-primer key set       # paste the key, press Enter
+primer ai use anthropic                  # then: primer key set
+primer ai use claude-code --model sonnet # blank model: Claude Code's default
+primer ai use openai --url http://localhost:11434/v1 --model qwen3:14b
+primer ai test                           # send a tiny request to check it works
+primer ai models                         # list an OpenAI-compatible server's models
 ```
 
-The key goes into the system keychain under service `primer`: the Secret
-Service keyring on Linux, Credential Manager on Windows, Keychain on macOS. Primer reads it
-from there only: never from `ANTHROPIC_API_KEY` or another tool's settings, so
-it is used by Primer and nothing else.
+**Claude API key:** create a key just for Primer, ideally in its own workspace
+with a monthly spend limit, then paste it in Settings or run `primer key set`.
+
+**Claude Code:** Primer runs your installed `claude` command, so requests use
+your plan and count toward its usage limits. Primer never sees your sign-in. It
+allows Claude Code no tools except web search, so it can't change anything on
+your computer.
+
+**OpenAI-compatible:** hosted servers need a key (`primer key set` after
+choosing the server); local ones don't. Models without web search suggest
+links from memory, and Primer checks every link and drops broken ones.
+Subjects are long, structured replies, so local models of about 14B or more
+work best. In Ollama, raise the context length (`OLLAMA_CONTEXT_LENGTH=32768`)
+or replies get cut off.
+
+Keys go into the system keychain under service `primer`: the Secret Service
+keyring on Linux, Credential Manager on Windows, Keychain on macOS. Primer
+reads them from there only: never from `ANTHROPIC_API_KEY` or another tool's
+settings.
 
 ## Capture from anywhere
 
@@ -89,7 +113,7 @@ The hour is set in Settings (or turned off there).
 
 ## Sensitive topics
 
-Flag a capture or subject as sensitive and nothing from it is sent to Claude.
+Flag a capture or subject as sensitive and nothing from it is sent to the AI model.
 Sensitive captures become blank subjects you write up yourself, and written
 test answers on a sensitive subject are marked by you against the model answer.
 
@@ -114,6 +138,7 @@ test answers on a sensitive subject are marked by you against the model answer.
 primer capture [text] [--context <text>] [--sensitive]
 primer inbox | subjects | today [--json]
 primer export <csv|pdf> <file>
+primer ai [status | use <provider> … | test | models]
 primer key <set|remove|status>
 primer remind [--force]
 ```
@@ -123,8 +148,9 @@ primer remind [--force]
 Everything lives in `primer.db` in your user data folder:
 `~/.local/share/primer` on Linux, `%LOCALAPPDATA%\primer` on Windows,
 `~/Library/Application Support/primer` on macOS (or `$PRIMER_HOME`). Only
-non-sensitive terms, their context and your written test answers are sent to
-the Claude API, over TLS to api.anthropic.com.
+non-sensitive terms, their context and your written test answers are sent, and
+only to the AI provider you chose. With a local model they never leave your
+computer (Primer still checks suggested links over the internet).
 
 ## Development
 

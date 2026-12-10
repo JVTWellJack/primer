@@ -45,7 +45,7 @@ ScrollView {
                 kind: "ghost"; compact: true
                 glyph: page.s.sensitive ? "" : ""
                 text: page.s.sensitive ? qsTr("Sensitive") : qsTr("Mark sensitive")
-                ToolTip.text: page.s.sensitive ? qsTr("Never sent to Claude. Click to unmark.") : qsTr("Nothing from a sensitive subject is sent to Claude")
+                ToolTip.text: page.s.sensitive ? qsTr("Never sent to the AI model. Click to unmark.") : qsTr("Nothing from a sensitive subject is sent to the AI model")
                 onClicked: backend.setSensitive(page.subjectId, !page.s.sensitive)
             }
             FlatButton {
@@ -76,7 +76,7 @@ ScrollView {
                     Layout.fillWidth: true
                     spacing: 2
                     Text { text: qsTr("Draft preview"); color: theme.textStrong; font.pixelSize: 14; font.weight: Font.DemiBold }
-                    Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: theme.text; font.pixelSize: 13; text: qsTr("Claude built this from your capture. Look it over, then start learning, or discard it from the inbox.") }
+                    Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: theme.text; font.pixelSize: 13; text: qsTr("%1 built this from your capture. Look it over, then start learning, or discard it from the inbox.").arg(ai.name) }
                 }
                 FlatButton { kind: "primary"; glyph: ""; text: qsTr("Start learning"); onClicked: backend.acceptDraft(page.s.capture_id) }
             }

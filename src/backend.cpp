@@ -94,7 +94,7 @@ qint64 Backend::capture(const QString &text, const QString &context, bool sensit
     if (text.trimmed().isEmpty())
         return 0;
     const qint64 id = m_store.addCapture(text.left(300), context.left(2000), sensitive);
-    if (id && m_buildOnCapture && !sensitive && autoBuild() && m_ai.keyStored())
+    if (id && m_buildOnCapture && !sensitive && autoBuild() && m_ai.ready())
         m_ai.build(id);
     bump();
     return id;
@@ -160,7 +160,7 @@ void Backend::processPending(bool startup) {
         if (startup && status == "building")
             m_store.setCapture(id, c.value("subject_id").toLongLong() ? "ready" : "pending");
         if ((status == "pending" || (startup && status == "building" && !c.value("subject_id").toLongLong()))
-            && c.value("sensitive").toInt() == 0 && autoBuild() && m_ai.keyStored())
+            && c.value("sensitive").toInt() == 0 && autoBuild() && m_ai.ready())
             m_ai.build(id);
     }
     if (items.size() != m_lastInbox) {

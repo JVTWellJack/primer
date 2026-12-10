@@ -2,6 +2,8 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSignalSpy>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -38,6 +40,96 @@ bool strictEverywhere(const QJsonValue &v, QString *where) {
         return strictEverywhere(o.value("items"), where);
     return true;
 }
+// A stand-in OpenAI-compatible server on localhost. Answers chat requests by
+// job (build, resources, marking), lists two models, and serves /doc pages
+// for the link check. Can refuse response_format, like servers without
+// structured output.
+class FakeOpenAi : public QObject {
+public:
+    bool refuseSchema = false;
+    QList<QJsonObject> requests;
+    QString authorization;
+
+    FakeOpenAi() {
+        server.listen(QHostAddress::LocalHost);
+        QObject::connect(&server, &QTcpServer::newConnection, this, [this] {
+            while (QTcpSocket *socket = server.nextPendingConnection())
+                QObject::connect(socket, &QTcpSocket::readyRead, this, [this, socket] { read(socket); });
+        });
+    }
+    QString base() const { return QStringLiteral("http://127.0.0.1:%1/v1").arg(server.serverPort()); }
+    QString doc(int n) const { return QStringLiteral("http://127.0.0.1:%1/doc/%2").arg(server.serverPort()).arg(n); }
+
+private:
+    QTcpServer server;
+    QHash<QTcpSocket *, QByteArray> buffers;
+
+    void read(QTcpSocket *socket) {
+        QByteArray &buf = buffers[socket];
+        buf += socket->readAll();
+        const qsizetype headerEnd = buf.indexOf("\r\n\r\n");
+        if (headerEnd < 0)
+            return;
+        const QByteArray head = buf.left(headerEnd);
+        qsizetype length = 0;
+        for (const QByteArray &line : head.split('\n')) {
+            if (line.toLower().startsWith("content-length:"))
+                length = line.mid(15).trimmed().toLongLong();
+            if (line.toLower().startsWith("authorization:"))
+                authorization = QString::fromUtf8(line.mid(14).trimmed());
+        }
+        if (buf.size() < headerEnd + 4 + length)
+            return;
+        const QByteArray body = buf.mid(headerEnd + 4, length);
+        const QList<QByteArray> requestLine = head.left(head.indexOf('\r')).split(' ');
+        buffers.remove(socket);
+        respond(socket, requestLine.value(0), requestLine.value(1), QJsonDocument::fromJson(body).object());
+    }
+
+    void respond(QTcpSocket *socket, const QByteArray &method, const QByteArray &path, const QJsonObject &request) {
+        int status = 200;
+        QJsonObject reply;
+        if (path.startsWith("/doc/")) {
+            return send(socket, 200, "<html>doc</html>", "text/html");
+        } else if (method == "GET" && path == "/v1/models") {
+            reply = {{"data", QJsonArray{QJsonObject{{"id", "zeta"}}, QJsonObject{{"id", "alpha"}}}}};
+        } else if (method == "POST" && path == "/v1/chat/completions") {
+            if (refuseSchema && request.contains("response_format")) {
+                status = 400;
+                reply = {{"error", QJsonObject{{"message", "response_format is not supported"}}}};
+            } else {
+                requests << request;
+                const QString system = request.value("messages").toArray().at(0).toObject().value("content").toString();
+                QJsonObject answer;
+                if (system.contains("learning resources"))
+                    answer = {{"resources", QJsonArray{
+                        QJsonObject{{"tier", 1}, {"title", "Intro"}, {"url", doc(1)}, {"kind", "docs"}, {"site", "x"}, {"duration", ""}},
+                        QJsonObject{{"tier", 2}, {"title", "Deep"}, {"url", doc(2) + "?utm_source=y"}, {"kind", "article"}, {"site", "x"}, {"duration", ""}},
+                        QJsonObject{{"tier", 9}, {"title", "Bad tier"}, {"url", doc(3)}, {"kind", "docs"}, {"site", "x"}, {"duration", ""}}}}};
+                else if (system.contains("mark short written answers"))
+                    answer = {{"results", QJsonArray{QJsonObject{{"index", 0}, {"score", 0.75}, {"feedback", "Mostly right."}}}}};
+                else
+                    answer = fixture();
+                // Wrapped the way local models often answer, to exercise extractJson.
+                const QString content = "<think>planning</think>Here it is:\n```json\n"
+                                        + QString::fromUtf8(QJsonDocument(answer).toJson(QJsonDocument::Compact)) + "\n```";
+                reply = {{"choices", QJsonArray{QJsonObject{{"message", QJsonObject{{"role", "assistant"}, {"content", content}}},
+                                                            {"finish_reason", "stop"}}}},
+                         {"usage", QJsonObject{{"prompt_tokens", 100}, {"completion_tokens", 50}}}};
+            }
+        } else {
+            status = 404;
+        }
+        send(socket, status, QJsonDocument(reply).toJson(QJsonDocument::Compact), "application/json");
+    }
+
+    static void send(QTcpSocket *socket, int status, const QByteArray &body, const QByteArray &type) {
+        socket->write("HTTP/1.1 " + QByteArray::number(status) + " X\r\nContent-Type: " + type
+                      + "\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
+        socket->disconnectFromHost();
+    }
+};
+
 } // namespace
 
 class PrimerTests : public QObject {
@@ -309,6 +401,212 @@ private slots:
         QVERIFY(f.open(QIODevice::ReadOnly));
         QVERIFY(f.read(5) == "%PDF-");
     }
+
+    // ------------------------------------------------------- providers
+    void baseUrlsAreNormalised() {
+        QCOMPARE(providers::normaliseBaseUrl(" http://localhost:11434/v1/ "), QString("http://localhost:11434/v1"));
+        QCOMPARE(providers::normaliseBaseUrl("https://api.openai.com/v1/chat/completions"), QString("https://api.openai.com/v1"));
+        QCOMPARE(providers::normaliseBaseUrl("localhost:11434"), QString());
+        QCOMPARE(providers::normaliseBaseUrl("ftp://example.com"), QString());
+    }
+    void jsonIsFoundInModelText() {
+        QCOMPARE(providers::extractJson("{\"a\":1}").value("a").toInt(), 1);
+        QCOMPARE(providers::extractJson("Sure!\n```json\n{\"a\":2}\n```\nDone.").value("a").toInt(), 2);
+        QCOMPARE(providers::extractJson("<think>{\"a\":0} maybe</think>{\"a\":3}").value("a").toInt(), 3);
+        QVERIFY(providers::extractJson("no json here").isEmpty());
+    }
+    void openAiRepliesAreChecked() {
+        const auto cut = providers::parseOpenAiReply(QJsonObject{{"choices", QJsonArray{QJsonObject{
+            {"message", QJsonObject{{"content", "{\"a\":"}}}, {"finish_reason", "length"}}}}});
+        QVERIFY(cut.error.contains("cut off"));
+        const auto refused = providers::parseOpenAiReply(QJsonObject{{"choices", QJsonArray{QJsonObject{
+            {"message", QJsonObject{{"content", ""}, {"refusal", "no"}}}, {"finish_reason", "stop"}}}}});
+        QVERIFY(refused.error.contains("declined"));
+        const auto prose = providers::parseOpenAiReply(QJsonObject{{"choices", QJsonArray{QJsonObject{
+            {"message", QJsonObject{{"content", "I can't do JSON"}}}, {"finish_reason", "stop"}}}}});
+        QVERIFY(!prose.error.isEmpty());
+    }
+    void openAiBodyAsksForTheSchema() {
+        const StructuredRequest r = Ai::markingRequest("Webhook", {});
+        const QJsonObject withSchema = providers::openAiBody("m", r, true);
+        QCOMPARE(withSchema.value("response_format").toObject().value("type").toString(), QString("json_schema"));
+        QVERIFY(!providers::openAiBody("m", r, false).contains("response_format"));
+        // The schema is in the prompt either way.
+        QVERIFY(withSchema.value("messages").toArray().at(0).toObject().value("content").toString().contains("JSON Schema"));
+    }
+    void claudeCodeArgsAllowOnlyWebSearch() {
+        StructuredRequest r = Ai::buildRequest("SSO", "");
+        QStringList args = providers::claudeCodeArgs("", r);
+        QCOMPARE(args.at(args.indexOf("--tools") + 1), QString());
+        QVERIFY(!args.contains("--allowedTools") && !args.contains("--model"));
+        QVERIFY(!args.contains("--bare"));   // --bare can't use a Claude plan's sign-in
+        r = Ai::resourcesRequest(fixture(), true);
+        args = providers::claudeCodeArgs("opus", r);
+        QCOMPARE(args.at(args.indexOf("--tools") + 1), QString("WebSearch"));
+        QCOMPARE(args.at(args.indexOf("--allowedTools") + 1), QString("WebSearch"));
+        QCOMPARE(args.at(args.indexOf("--model") + 1), QString("opus"));
+    }
+    void claudeCodeRepliesAreParsed() {
+        const QByteArray ok = R"({"type":"result","subtype":"success","is_error":false,"result":"",
+            "structured_output":{"results":[]},"usage":{"input_tokens":2,"cache_read_input_tokens":10,"output_tokens":5,
+            "server_tool_use":{"web_search_requests":3}}})";
+        const StructuredReply r = providers::parseClaudeCodeReply(ok, 0, {});
+        QVERIFY(r.error.isEmpty());
+        QCOMPARE(r.inputTokens, 12);
+        QCOMPARE(r.searches, 3);
+        const QByteArray login = R"({"type":"result","subtype":"success","is_error":true,"result":"Not logged in · Please run /login"})";
+        QVERIFY(providers::parseClaudeCodeReply(login, 1, {}).error.contains("sign in"));
+        QVERIFY(!providers::parseClaudeCodeReply("crashed", 1, "boom").error.isEmpty());
+    }
+    void resourcesPromptsMatchTheProvider() {
+        const StructuredRequest search = Ai::resourcesRequest(fixture(), true);
+        QVERIFY(search.webSearch && search.system.contains("web search") && !search.system.contains("save_resources"));
+        const StructuredRequest memory = Ai::resourcesRequest(fixture(), false);
+        QVERIFY(!memory.webSearch && memory.system.contains("can't search"));
+    }
+    void markingNeedsEveryAnswer() {
+        const QJsonObject one{{"results", QJsonArray{QJsonObject{{"index", 0}, {"score", 2.0}, {"feedback", "x"}}}}};
+        QVERIFY(Ai::markingResult(one, 1).value("ok").toBool());
+        QCOMPARE(Ai::markingResult(one, 1).value("results").toList().at(0).toMap().value("score").toDouble(), 1.0);
+        QVERIFY(!Ai::markingResult(one, 2).value("ok").toBool());
+    }
+    void providerSettingsAreKept() {
+        QTemporaryDir dir;
+        Store store(dir.path());
+        Ai ai(store);
+        QCOMPARE(ai.provider(), QString("anthropic"));
+        QCOMPARE(ai.model(), QString(Ai::kModel));
+        QVERIFY(!ai.ready());   // keyring off in tests: no key
+        ai.configure("openai", " llama3.1 ", "http://localhost:11434/v1/");
+        QCOMPARE(ai.model(), QString("llama3.1"));
+        QCOMPARE(ai.baseUrl(), QString("http://localhost:11434/v1"));
+        QCOMPARE(ai.name(), QString("llama3.1"));
+        QVERIFY(ai.ready());   // a local server needs no key
+        ai.configure("anthropic", "", "");
+        ai.configure("openai", "llama3.1", "http://localhost:11434/v1");
+        QCOMPARE(ai.provider(), QString("openai"));
+        ai.configure("nonsense", "", "");
+        QCOMPARE(ai.provider(), QString("openai"));
+        ai.configure("anthropic", "  ", "");
+        QCOMPARE(ai.model(), QString(Ai::kModel));   // blank means the default, never an empty model
+        ai.configure("claude-code", "sonnet", "");
+        ai.setProvider("openai");
+        QCOMPARE(ai.model(), QString("llama3.1"));   // each provider keeps its own model
+        ai.setProvider("claude-code");
+        QCOMPARE(ai.model(), QString("sonnet"));
+    }
+    void openAiProviderBuildsAndMarks() {
+        FakeOpenAi server;
+        server.refuseSchema = true;   // forces the retry without response_format
+        QTemporaryDir dir;
+        Store store(dir.path());
+        Ai ai(store);
+        ai.configure("openai", "test-model", server.base());
+        const qint64 capture = store.addCapture("webhook", "integration meeting", false);
+        QSignalSpy finished(&ai, &Ai::buildFinished);
+        QVERIFY(ai.build(capture));
+        QVERIFY(finished.wait(20000));
+        QCOMPARE(finished.at(0).at(2).toString(), QString());
+        const qint64 subjectId = finished.at(0).at(1).toLongLong();
+        QVERIFY(subjectId > 0);
+        QCOMPARE(server.requests.size(), 2);
+        QCOMPARE(server.requests.at(0).value("model").toString(), QString("test-model"));
+        QVERIFY(!server.requests.at(0).contains("response_format"));
+        QVERIFY(server.authorization.isEmpty());   // no key stored, none sent
+        // Resources came from memory, were cleaned (tracking removed, bad tier
+        // dropped) and checked against the fake server.
+        const QVariantList tiers = store.subject(subjectId).value("tiers").toList();
+        QCOMPARE(tiers.at(0).toMap().value("resources").toList().size(), 1);
+        QCOMPARE(tiers.at(1).toMap().value("resources").toList().at(0).toMap().value("url").toString(), server.doc(2));
+        // Plan and local use is counted but not costed.
+        QCOMPARE(store.aiUsage(QDate::currentDate()).value("requests").toInt(), 2);
+        QCOMPARE(store.aiUsage(QDate::currentDate()).value("cost").toDouble(), 0.0);
+
+        QSignalSpy marked(&ai, &Ai::marked);
+        QVERIFY(ai.mark("t1", subjectId, {QVariantMap{{"index", 0}, {"prompt", "Why?"}, {"answer", "Because."},
+                                                      {"marking", "Says because"}, {"response", "Because"}}}));
+        QVERIFY(marked.wait(20000));
+        QVERIFY(marked.at(0).at(1).toMap().value("ok").toBool());
+        QCOMPARE(marked.at(0).at(1).toMap().value("results").toList().at(0).toMap().value("score").toDouble(), 0.75);
+    }
+    void openAiModelsAreListed() {
+        FakeOpenAi server;
+        QTemporaryDir dir;
+        Store store(dir.path());
+        Ai ai(store);
+        ai.configure("openai", "", server.base());
+        QSignalSpy listed(&ai, &Ai::modelsListed);
+        ai.listModels();
+        QVERIFY(listed.wait(10000));
+        QCOMPARE(listed.at(0).at(0).toStringList(), QStringList({"alpha", "zeta"}));
+    }
+    void sensitiveCapturesNeverReachAnyProvider() {
+        FakeOpenAi server;
+        QTemporaryDir dir;
+        Store store(dir.path());
+        Ai ai(store);
+        ai.configure("openai", "m", server.base());
+        QVERIFY(!ai.build(store.addCapture("Client X firewall", "", true)));
+        QTest::qWait(200);
+        QVERIFY(server.requests.isEmpty());
+    }
+#ifndef Q_OS_WIN
+    // A stand-in `claude` on PATH: checks Primer runs it with the prompt on
+    // stdin and no API key in its environment, and builds from its replies.
+    void claudeCodeProviderBuilds() {
+        FakeOpenAi docs;   // only for the link check
+        QTemporaryDir dir;
+        const QString bin = dir.filePath("bin");
+        QDir().mkpath(bin);
+        const QJsonObject build{{"type", "result"}, {"subtype", "success"}, {"is_error", false}, {"result", ""},
+                                {"structured_output", fixture()}, {"usage", QJsonObject{{"input_tokens", 10}, {"output_tokens", 20}}}};
+        const QJsonObject resources{{"type", "result"}, {"subtype", "success"}, {"is_error", false}, {"result", ""},
+            {"structured_output", QJsonObject{{"resources", QJsonArray{QJsonObject{{"tier", 1}, {"title", "Intro"},
+                {"url", docs.doc(1)}, {"kind", "docs"}, {"site", "x"}, {"duration", ""}}}}}},
+            {"usage", QJsonObject{{"input_tokens", 10}, {"output_tokens", 20}, {"server_tool_use", QJsonObject{{"web_search_requests", 2}}}}}};
+        auto write = [&](const QString &name, const QByteArray &data) {
+            QFile f(dir.filePath(name));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(data);
+        };
+        write("build.json", QJsonDocument(build).toJson(QJsonDocument::Compact));
+        write("resources.json", QJsonDocument(resources).toJson(QJsonDocument::Compact));
+        write("bin/claude", QStringLiteral(
+            "#!/bin/sh\n"
+            "cat > \"%1/stdin-$$\"\n"
+            "printf '%s' \"${ANTHROPIC_API_KEY:-none}\" > \"%1/key\"\n"
+            "for a in \"$@\"; do [ \"$a\" = WebSearch ] && exec cat \"%1/resources.json\"; done\n"
+            "exec cat \"%1/build.json\"\n").arg(dir.path()).toUtf8());
+        QFile::setPermissions(dir.filePath("bin/claude"), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        const QByteArray oldPath = qgetenv("PATH");
+        qputenv("PATH", bin.toUtf8() + ":" + oldPath);
+        qputenv("ANTHROPIC_API_KEY", "sk-ant-should-not-be-passed");
+
+        Store store(dir.filePath("data"));
+        Ai ai(store);
+        ai.configure("claude-code", "", "");
+        QVERIFY(ai.ready());
+        const qint64 capture = store.addCapture("webhook", "", false);
+        QSignalSpy finished(&ai, &Ai::buildFinished);
+        QVERIFY(ai.build(capture));
+        const bool done = finished.wait(20000);
+        qputenv("PATH", oldPath);
+        qunsetenv("ANTHROPIC_API_KEY");
+        QVERIFY(done);
+        QCOMPARE(finished.at(0).at(2).toString(), QString());
+        const qint64 subjectId = finished.at(0).at(1).toLongLong();
+        QCOMPARE(store.subject(subjectId).value("tiers").toList().at(0).toMap().value("resources").toList().size(), 1);
+        QFile key(dir.filePath("key"));
+        QVERIFY(key.open(QIODevice::ReadOnly));
+        QCOMPARE(key.readAll(), QByteArray("none"));
+        const QStringList inputs = QDir(dir.path()).entryList({"stdin-*"});
+        QCOMPARE(inputs.size(), 2);
+        QFile prompt(dir.filePath(inputs.first()));
+        QVERIFY(prompt.open(QIODevice::ReadOnly));
+        QVERIFY(prompt.readAll().contains("<"));   // tagged data, not empty
+        QCOMPARE(store.aiUsage(QDate::currentDate()).value("searches").toInt(), 2);
+    }
+#endif
 
     // Fills a data folder with an invented subject for screenshots, when
     // PRIMER_SEED names one. Skipped otherwise.

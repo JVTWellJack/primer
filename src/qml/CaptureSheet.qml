@@ -7,14 +7,14 @@ import QtQuick.Layouts
 Sheet {
     id: sheet
     title: qsTr("Capture a term")
-    subtitle: ai.keyStored && backend.autoBuild ? qsTr("Claude builds it into a draft subject in your inbox.") : qsTr("It goes to your inbox.")
+    subtitle: ai.ready && backend.autoBuild ? qsTr("%1 builds it into a draft subject in your inbox.").arg(ai.name) : qsTr("It goes to your inbox.")
     preferredWidth: 600
     onOpened: { term.text = ""; context.text = ""; sensitive.on = false; term.input.forceActiveFocus() }
 
     function save() {
         if (!term.text.trim()) return
         backend.capture(term.text, context.text, sensitive.on)
-        root.toast(sensitive.on ? qsTr("Captured. It's sensitive, so it won't be sent to Claude.") : qsTr("Captured \"%1\".").arg(term.text.trim()), false)
+        root.toast(sensitive.on ? qsTr("Captured. It's sensitive, so it won't be sent to the AI model.") : qsTr("Captured \"%1\".").arg(term.text.trim()), false)
         close()
     }
 
@@ -24,7 +24,7 @@ Sheet {
         id: sensitive
         Layout.fillWidth: true
         text: qsTr("Sensitive")
-        description: qsTr("Mentions work systems, clients or findings. Never sent to Claude; you write it up yourself.")
+        description: qsTr("Mentions work systems, clients or findings. Never sent to the AI model; you write it up yourself.")
         onFlipped: (v) => on = v
     }
 

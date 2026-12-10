@@ -83,9 +83,27 @@ bool Store::migrate() {
     QSqlQuery v(m_db);
     v.exec("PRAGMA user_version");
     const int version = v.next() ? v.value(0).toInt() : 0;
-    if (version >= 1)
-        return true;
-    const QStringList schema = {
+    if (version < 1 && !runMigration(firstSchema()))
+        return false;
+    // 2: which AI provider handled each request, so only Claude API use is costed.
+    if (version < 2 && !runMigration({"ALTER TABLE ai_log ADD COLUMN provider TEXT NOT NULL DEFAULT 'anthropic'",
+                                       "PRAGMA user_version = 2"}))
+        return false;
+    return true;
+}
+
+bool Store::runMigration(const QStringList &statements) {
+    m_db.transaction();
+    for (const QString &sql : statements)
+        if (!exec(sql)) {
+            m_db.rollback();
+            return false;
+        }
+    return m_db.commit();
+}
+
+QStringList Store::firstSchema() {
+    return {
         "CREATE TABLE captures (id INTEGER PRIMARY KEY, text TEXT NOT NULL, context TEXT NOT NULL DEFAULT '',"
         " sensitive INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'pending', error TEXT NOT NULL DEFAULT '',"
         " subject_id INTEGER, created TEXT NOT NULL)",
@@ -120,13 +138,6 @@ bool Store::migrate() {
         "CREATE INDEX sessions_day ON sessions(day)",
         "PRAGMA user_version = 1",
     };
-    m_db.transaction();
-    for (const QString &sql : schema)
-        if (!exec(sql)) {
-            m_db.rollback();
-            return false;
-        }
-    return m_db.commit();
 }
 
 // ------------------------------------------------------------------ captures
@@ -597,9 +608,11 @@ QVariantMap Store::totals() const {
 
 // -------------------------------------------------------------------- AI log
 
-void Store::logAi(const QString &kind, qint64 subjectId, int inputTokens, int outputTokens, int searches, int http) {
+void Store::logAi(const QString &kind, qint64 subjectId, int inputTokens, int outputTokens, int searches, int http,
+                  const QString &provider) {
     QSqlQuery q(m_db);
-    q.prepare("INSERT INTO ai_log (at, kind, subject_id, input_tokens, output_tokens, searches, http) VALUES (?, ?, ?, ?, ?, ?, ?)");
+    q.prepare("INSERT INTO ai_log (at, kind, subject_id, input_tokens, output_tokens, searches, http, provider)"
+              " VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
     q.addBindValue(nowIso());
     q.addBindValue(kind);
     q.addBindValue(subjectId ? QVariant(subjectId) : QVariant());
@@ -607,12 +620,18 @@ void Store::logAi(const QString &kind, qint64 subjectId, int inputTokens, int ou
     q.addBindValue(outputTokens);
     q.addBindValue(searches);
     q.addBindValue(http);
+    q.addBindValue(provider);
     q.exec();
 }
 
 QVariantMap Store::aiUsage(const QDate &month) const {
     QSqlQuery q(m_db);
-    q.prepare("SELECT COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0), COALESCE(SUM(searches), 0), COUNT(*)"
+    // Every request counts; only Claude API requests are costed, since a plan
+    // or a local model has no per-token price Primer can know.
+    q.prepare("SELECT COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0), COALESCE(SUM(searches), 0), COUNT(*),"
+              " COALESCE(SUM(CASE WHEN provider = 'anthropic' THEN input_tokens END), 0),"
+              " COALESCE(SUM(CASE WHEN provider = 'anthropic' THEN output_tokens END), 0),"
+              " COALESCE(SUM(CASE WHEN provider = 'anthropic' THEN searches END), 0)"
               " FROM ai_log WHERE substr(at, 1, 7) = ?");
     q.addBindValue(month.toString("yyyy-MM"));
     q.exec();
@@ -623,7 +642,8 @@ QVariantMap Store::aiUsage(const QDate &month) const {
         m.insert("outputTokens", qint64(out));
         m.insert("searches", int(searches));
         m.insert("requests", q.value(3).toInt());
-        m.insert("cost", in / 1e6 * kInputPerMillion + out / 1e6 * kOutputPerMillion + searches * kPerSearch);
+        m.insert("cost", q.value(4).toDouble() / 1e6 * kInputPerMillion + q.value(5).toDouble() / 1e6 * kOutputPerMillion
+                             + q.value(6).toDouble() * kPerSearch);
     }
     return m;
 }

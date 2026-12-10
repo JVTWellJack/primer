@@ -41,6 +41,7 @@ add_library(primer_core STATIC
     src/backend.cpp src/backend.h
     src/fsrs.cpp src/fsrs.h
     src/markdown.cpp src/markdown.h
+    src/providers.cpp src/providers.h
     src/store.cpp src/store.h)
 target_include_directories(primer_core PUBLIC src)
 target_link_libraries(primer_core PUBLIC Qt6::Core Qt6::Gui Qt6::Network Qt6::Sql qt6keychain)

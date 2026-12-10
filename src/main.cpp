@@ -2,6 +2,7 @@
 
 #include <QDate>
 #include <QDir>
+#include <QEventLoop>
 #include <QApplication>
 #include <QFont>
 #include <QFontDatabase>
@@ -57,9 +58,17 @@ void usage(FILE *to) {
         "  today [--json]                Minutes, streak, cards due and inbox\n"
         "  remind [--force]              Send the morning notification if it's due\n"
         "  export <csv|pdf> <file>       Export the learning record\n"
-        "  key set                       Store the Anthropic API key (read from stdin)\n"
+        "  key set                       Store the current provider's API key (read from stdin)\n"
         "  key remove                    Remove it from the keyring\n"
         "  key status                    Say whether a key is stored\n"
+        "  ai [status]                   Show the AI provider and model in use\n"
+        "  ai use anthropic [--model <name>]\n"
+        "  ai use claude-code [--model <name>]\n"
+        "                                Use your Claude plan through Claude Code\n"
+        "  ai use openai --url <server> --model <name>\n"
+        "                                Any OpenAI-compatible server, local or not\n"
+        "  ai test                       Send a tiny request to check it works\n"
+        "  ai models                     List an OpenAI-compatible server's models\n"
         "  version                       Print the version\n\n"
         "Data lives in your user data folder (~/.local/share/primer on Linux,\n"
         "%LOCALAPPDATA%\\primer on Windows), or $PRIMER_HOME when set. The API key lives in\n"
@@ -190,6 +199,8 @@ int runCommand(QStringList args, Store &store, Backend &backend, Ai &ai) {
     }
     if (command == "key") {
         const QString sub = args.value(0);
+        if (ai.provider() == "claude-code")
+            return fail("Claude Code uses its own sign-in, so there's no key to manage. Run `claude` to sign in.");
         if (sub == "status") {
             out << (ai.keyStored() ? "A key is stored in the keyring.\n" : "No key is stored.\n");
             return 0;
@@ -201,11 +212,71 @@ int runCommand(QStringList args, Store &store, Backend &backend, Ai &ai) {
             std::string line;
             std::getline(std::cin, line);
             if (!ai.saveKey(QString::fromStdString(line)))
-                return fail("that doesn't look like an Anthropic API key (sk-ant-…), or the keyring refused it");
+                return fail(ai.provider() == "anthropic"
+                                ? "that doesn't look like an Anthropic API key (sk-ant-…), or the keyring refused it"
+                                : "set the server address first (primer ai use openai --url …), or the keyring refused the key");
             out << "Stored in the keyring for Primer only.\n";
             return 0;
         }
         return fail("usage: primer key <set|remove|status>");
+    }
+    if (command == "ai") {
+        const QString sub = args.isEmpty() ? QStringLiteral("status") : args.takeFirst();
+        if (sub == "status") {
+            const QString p = ai.provider();
+            out << "Provider: " << p << "\n";
+            out << "Model:    " << (ai.model().isEmpty() ? QStringLiteral("(Claude Code's default)") : ai.model()) << "\n";
+            if (p == "openai")
+                out << "Server:   " << ai.baseUrl() << "\n";
+            out << "Ready:    " << (ai.ready() ? "yes" : "no") << "\n";
+            return 0;
+        }
+        if (sub == "use") {
+            const QString p = args.isEmpty() ? QString() : args.takeFirst();
+            const QString url = option(args, "--url");
+            const QString model = option(args, "--model");
+            if (p != "anthropic" && p != "claude-code" && p != "openai")
+                return fail("usage: primer ai use <anthropic|claude-code|openai> [--model <name>] [--url <server>]");
+            if (p == "openai" && (url.isEmpty() || model.isEmpty()))
+                return fail("an OpenAI-compatible provider needs --url and --model, e.g.\n"
+                            "  primer ai use openai --url http://localhost:11434/v1 --model llama3.1");
+            if (p == "openai" || !model.isEmpty())
+                ai.configure(p, model, p == "openai" ? url : ai.baseUrl());
+            else
+                ai.setProvider(p);   // keeps the model last set for it
+            out << "Using " << p << (ai.ready() ? ".\n" : ". It isn't ready yet: add a key with `primer key set`.\n");
+            return 0;
+        }
+        if (sub == "test" || sub == "models") {
+            QEventLoop loop;
+            int code = 0;
+            QObject::connect(&ai, &Ai::connectionTested, &loop, [&](bool ok, const QString &message) {
+                if (ok)
+                    out << message << "\n";
+                else
+                    std::fprintf(stderr, "primer: %s\n", qPrintable(message));
+                code = ok ? 0 : 1;
+                loop.quit();
+            });
+            QObject::connect(&ai, &Ai::modelsListed, &loop, [&](const QStringList &models, const QString &error) {
+                for (const QString &m : models)
+                    out << m << "\n";
+                if (!error.isEmpty())
+                    std::fprintf(stderr, "primer: %s\n", qPrintable(error));
+                code = error.isEmpty() ? 0 : 1;
+                loop.quit();
+            });
+            if (sub == "models") {
+                if (ai.provider() != "openai")
+                    return fail("listing models is for OpenAI-compatible servers");
+                ai.listModels();
+            } else {
+                ai.testConnection();
+            }
+            loop.exec();
+            return code;
+        }
+        return fail("usage: primer ai [status | use <provider> … | test | models]");
     }
     usage(stderr);
     return 1;

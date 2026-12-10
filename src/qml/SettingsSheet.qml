@@ -3,13 +3,13 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "Style.js" as Style
 
-// The API key, study goals, reminders and your data, in grouped cards.
+// The AI model, study goals, reminders and your data, in grouped cards.
 Sheet {
     id: sheet
     title: qsTr("Settings")
     preferredWidth: 680
     readonly property var usage: { backend.revision; return opened ? backend.aiUsage() : ({}) }
-    onOpened: keyField.text = ""
+    onOpened: aiSection.load()
 
     component Section: Panel {
         id: section
@@ -48,54 +48,165 @@ Sheet {
         RowLayout { id: holder; spacing: 6 }
     }
 
-    // ---- Claude ----
+    // ---- AI model ----
     Section {
-        heading: qsTr("Claude")
+        id: aiSection
+        heading: qsTr("AI model")
         glyph: ""
+        property var listedModels: []
+        readonly property bool needsKey: ai.provider !== "claude-code"
+        readonly property var presets: [
+            ["Ollama", "http://localhost:11434/v1"], ["LM Studio", "http://localhost:1234/v1"],
+            ["llama.cpp", "http://localhost:8080/v1"], ["OpenAI", "https://api.openai.com/v1"],
+            ["Gemini", "https://generativelanguage.googleapis.com/v1beta/openai"],
+            ["OpenRouter", "https://openrouter.ai/api/v1"], ["Groq", "https://api.groq.com/openai/v1"]
+        ]
+        function load() { modelField.text = ai.model; urlField.text = ai.baseUrl; keyField.text = ""; listedModels = [] }
+        function apply() { ai.configure(ai.provider, modelField.text, ai.provider === "openai" ? urlField.text : ai.baseUrl) }
+        Component.onCompleted: load()
+        Connections {
+            target: ai
+            function onConfigChanged() { aiSection.load() }
+            function onConnectionTested(ok, message) { testButton.busy = false; root.toast(message, !ok) }
+            function onModelsListed(models, error) {
+                aiSection.listedModels = models
+                if (error !== "") root.toast(error, true)
+            }
+        }
+
+        // Which kind of provider.
+        Flow {
+            Layout.fillWidth: true
+            spacing: 6
+            Repeater {
+                model: [["anthropic", qsTr("Claude API key")], ["claude-code", qsTr("Claude plan, via Claude Code")],
+                        ["openai", qsTr("OpenAI-compatible or local")]]
+                FlatButton {
+                    compact: true
+                    kind: ai.provider === modelData[0] ? "primary" : "secondary"
+                    text: modelData[1]
+                    onClicked: ai.setProvider(modelData[0])
+                }
+            }
+        }
+
         RowLayout {
             Layout.fillWidth: true
             spacing: 10
-            Rectangle { width: 8; height: 8; radius: 4; color: ai.keyStored ? theme.green : theme.orange }
+            Rectangle { width: 8; height: 8; radius: 4; color: ai.ready ? theme.green : theme.orange }
             Text {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
                 color: theme.text
                 font.pixelSize: 13
-                text: ai.keyStored ? qsTr("Connected. The key is in your desktop keyring, for Primer only.") : qsTr("Not connected yet.")
+                text: ai.provider === "claude-code"
+                      ? (ai.claudeCodeFound ? qsTr("Uses the Claude plan you're signed in to in Claude Code. Requests count toward its usage limits.")
+                                            : qsTr("Claude Code isn't installed, or Primer can't find it."))
+                      : ai.provider === "openai"
+                        ? (ai.ready ? qsTr("Using %1.").arg(ai.model) : qsTr("Set the server address and model, then save."))
+                        : (ai.keyStored ? qsTr("Connected. The key is in your system keychain, for Primer only.") : qsTr("Not connected yet."))
             }
-            FlatButton { visible: ai.keyStored; kind: "danger"; compact: true; text: qsTr("Remove key"); onClicked: { ai.removeKey(); root.toast(qsTr("Key removed."), false) } }
+            FlatButton { visible: aiSection.needsKey && ai.keyStored; kind: "danger"; compact: true; text: qsTr("Remove key"); onClicked: { ai.removeKey(); root.toast(qsTr("Key removed."), false) } }
         }
         Text {
-            visible: !ai.keyStored
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             color: theme.textMuted
             font.pixelSize: 12
             lineHeight: 1.3
-            text: qsTr("Create a key just for Primer at console.anthropic.com (Settings → API keys), ideally in its own workspace with a monthly spend limit. Primer never reads ANTHROPIC_API_KEY or any other tool's key.")
+            text: ai.provider === "anthropic"
+                  ? qsTr("Create a key just for Primer at console.anthropic.com (Settings → API keys), ideally in its own workspace with a monthly spend limit. Primer never reads ANTHROPIC_API_KEY or any other tool's key.")
+                  : ai.provider === "claude-code"
+                    ? qsTr("Install Claude Code from claude.com/claude-code and run `claude` once in a terminal to sign in with your Pro or Max plan. Primer runs it with web search only, so it can't change anything on this computer.")
+                    : qsTr("Any server with an OpenAI-style API: a local model in Ollama, LM Studio or llama.cpp, or a hosted one. Local models can't search the web, so they suggest well-known links and Primer checks each one. Small local models may struggle with the long subject format; one of 14B or more works best.")
+        }
+
+        // Server, for OpenAI-compatible providers.
+        Flow {
+            visible: ai.provider === "openai"
+            Layout.fillWidth: true
+            spacing: 6
+            Repeater {
+                model: aiSection.presets
+                FlatButton { compact: true; kind: urlField.text === modelData[1] ? "primary" : "ghost"; text: modelData[0]; onClicked: urlField.text = modelData[1] }
+            }
+        }
+        InputBox {
+            id: urlField
+            visible: ai.provider === "openai"
+            Layout.fillWidth: true
+            mono: true
+            placeholder: qsTr("Server address, e.g. http://localhost:11434/v1")
+            onAccepted: aiSection.apply()
         }
         RowLayout {
+            Layout.fillWidth: true
+            spacing: 6
+            InputBox {
+                id: modelField
+                Layout.fillWidth: true
+                mono: true
+                placeholder: ai.provider === "claude-code" ? qsTr("Model: blank for Claude Code's default, or opus, sonnet, haiku")
+                           : ai.provider === "openai" ? qsTr("Model, e.g. qwen3:14b or gpt-5") : qsTr("Model, e.g. claude-opus-5-5")
+                onAccepted: aiSection.apply()
+            }
+            FlatButton {
+                visible: ai.provider === "openai"
+                text: qsTr("List models")
+                enabled: urlField.text.trim() !== ""
+                onClicked: { aiSection.apply(); ai.listModels() }
+            }
+            FlatButton {
+                kind: "primary"
+                text: qsTr("Save")
+                enabled: modelField.text.trim() !== ai.model || (ai.provider === "openai" && urlField.text.trim() !== ai.baseUrl)
+                onClicked: { aiSection.apply(); root.toast(qsTr("Saved."), false) }
+            }
+        }
+        Flow {
+            visible: aiSection.listedModels.length > 0
+            Layout.fillWidth: true
+            spacing: 6
+            Repeater {
+                model: aiSection.listedModels.slice(0, 40)
+                FlatButton { compact: true; kind: ai.model === modelData ? "primary" : "ghost"; text: modelData; onClicked: { modelField.text = modelData; aiSection.apply() } }
+            }
+        }
+
+        // The key, for Claude's API and hosted OpenAI-compatible servers.
+        RowLayout {
+            visible: aiSection.needsKey
             Layout.fillWidth: true
             spacing: 6
             InputBox {
                 id: keyField
                 Layout.fillWidth: true
                 mono: true
-                placeholder: ai.keyStored ? qsTr("Paste a new key to replace it") : qsTr("sk-ant-…")
+                placeholder: ai.provider === "anthropic" ? (ai.keyStored ? qsTr("Paste a new key to replace it") : qsTr("sk-ant-…"))
+                                                         : qsTr("API key, if the server needs one (local ones don't)")
                 input.echoMode: TextInput.Password
                 onAccepted: saveKey.clicked()
             }
             FlatButton {
                 id: saveKey
-                kind: "primary"
                 text: qsTr("Save key")
                 enabled: keyField.text.trim() !== ""
                 onClicked: {
-                    if (ai.saveKey(keyField.text)) { keyField.text = ""; root.toast(qsTr("Key saved to the keyring."), false) }
-                    else root.toast(qsTr("That doesn't look like an Anthropic key (sk-ant-…), or the keyring refused it."), true)
+                    if (ai.provider === "openai") aiSection.apply()   // the key is kept per server
+                    if (ai.saveKey(keyField.text)) { keyField.text = ""; root.toast(qsTr("Key saved to the keychain."), false) }
+                    else root.toast(ai.provider === "anthropic" ? qsTr("That doesn't look like an Anthropic key (sk-ant-…), or the keychain refused it.")
+                                                                : qsTr("Set a valid server address first, or the keychain refused the key."), true)
                 }
             }
         }
+        FlatButton {
+            id: testButton
+            property bool busy: false
+            text: busy ? qsTr("Testing…") : qsTr("Test connection")
+            enabled: ai.ready && !busy
+            onClicked: { busy = true; ai.testConnection() }
+        }
+
         // This month's use.
         RowLayout {
             Layout.fillWidth: true
@@ -104,7 +215,7 @@ Sheet {
                 model: [
                     [qsTr("Requests"), String(sheet.usage.requests || 0)],
                     [qsTr("Web searches"), String(sheet.usage.searches || 0)],
-                    [qsTr("Est. cost (US$)"), (sheet.usage.cost || 0).toFixed(2)]
+                    [qsTr("Est. API cost (US$)"), (sheet.usage.cost || 0).toFixed(2)]
                 ]
                 Rectangle {
                     Layout.fillWidth: true
@@ -122,7 +233,7 @@ Sheet {
                 }
             }
         }
-        Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: theme.textMuted; font.pixelSize: 11; text: qsTr("This month, at Opus 5.5 list prices. The Anthropic Console shows the real bill.") }
+        Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: theme.textMuted; font.pixelSize: 11; text: qsTr("This month. The cost counts Claude API use only, at Opus 5.5 list prices; the Anthropic Console shows the real bill. Plans and local models aren't costed.") }
         Toggle {
             Layout.fillWidth: true
             text: qsTr("Build captures automatically")
@@ -187,7 +298,7 @@ Sheet {
             color: theme.text
             font.pixelSize: 13
             lineHeight: 1.3
-            text: qsTr("Everything is stored on this computer. Only non-sensitive terms, their context and your written test answers are sent to Claude.")
+            text: qsTr("Everything is stored on this computer. Only non-sensitive terms, their context and your written test answers are sent to the AI model you choose. With a local model, they never leave this computer.")
         }
         Text { Layout.fillWidth: true; elide: Text.ElideMiddle; color: theme.textMuted; font.pixelSize: 12; font.family: theme.monoFont; text: backend.dataDirectory }
     }

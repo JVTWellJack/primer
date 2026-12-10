@@ -22,13 +22,13 @@ ScrollView {
             Layout.fillWidth: true
             PageHeader {
                 title: qsTr("Inbox")
-                subtitle: qsTr("Terms you've captured. Claude builds each into a draft subject for you to accept.")
+                subtitle: qsTr("Terms you've captured. %1 builds each into a draft subject for you to accept.").arg(ai.name)
             }
             FlatButton { kind: "primary"; glyph: ""; text: qsTr("Capture"); shortcutHint: "C"; onClicked: capture.open() }
         }
 
         Panel {
-            visible: !ai.keyStored
+            visible: !ai.ready
             Layout.fillWidth: true
             Layout.preferredHeight: keyRow.implicitHeight + 28
             color: Style.wash(theme, theme.orange, 0.08)
@@ -42,8 +42,8 @@ ScrollView {
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 2
-                    Text { text: qsTr("Connect Claude to start building"); color: theme.textStrong; font.pixelSize: 14; font.weight: Font.DemiBold }
-                    Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: theme.text; font.pixelSize: 13; text: qsTr("Captures wait here until you add the API key you made for Primer.") }
+                    Text { text: qsTr("Choose an AI model to start building"); color: theme.textStrong; font.pixelSize: 14; font.weight: Font.DemiBold }
+                    Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: theme.text; font.pixelSize: 13; text: qsTr("Captures wait here until you set up an AI model in Settings: a Claude API key, your Claude plan through Claude Code, or a local model.") }
                 }
                 FlatButton { text: qsTr("Add key"); onClicked: settings.open() }
             }
@@ -163,7 +163,7 @@ ScrollView {
                             visible: item.phase === "sensitive"
                             Layout.fillWidth: true
                             wrapMode: Text.Wrap
-                            text: qsTr("Sensitive captures never go to Claude. Write it up yourself as a blank subject, or capture it again without the sensitive detail.")
+                            text: qsTr("Sensitive captures never go to the AI model. Write it up yourself as a blank subject, or capture it again without the sensitive detail.")
                             color: theme.textMuted
                             font.pixelSize: 12
                         }
@@ -191,7 +191,7 @@ ScrollView {
                             FlatButton {
                                 visible: item.phase === "waiting" || item.phase === "failed"
                                 kind: "primary"; compact: true; glyph: ""; text: item.phase === "failed" ? qsTr("Try again") : qsTr("Build now")
-                                enabled: ai.keyStored
+                                enabled: ai.ready
                                 onClicked: backend.build(item.c.id)
                             }
                             FlatButton {

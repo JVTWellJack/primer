@@ -74,7 +74,8 @@ public:
     QVariantMap totals() const;   // minutes, sessions, attempts, tiersPassed, subjects
 
     // ---- AI usage ----
-    void logAi(const QString &kind, qint64 subjectId, int inputTokens, int outputTokens, int searches, int http);
+    void logAi(const QString &kind, qint64 subjectId, int inputTokens, int outputTokens, int searches, int http,
+               const QString &provider = QStringLiteral("anthropic"));
     QVariantMap aiUsage(const QDate &month) const;   // tokens, searches, estimated cost in USD
 
     // ---- settings ----
@@ -83,6 +84,8 @@ public:
 
 private:
     bool migrate();
+    bool runMigration(const QStringList &statements);
+    static QStringList firstSchema();
     bool exec(const QString &sql);
     QVariantMap subjectRow(const class QSqlQuery &q) const;
 

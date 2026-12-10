@@ -222,13 +222,13 @@ ScrollView {
                         lineHeight: 1.2
                         color: theme.text
                         font.pixelSize: 13
-                        text: qsTr("Press C and type something like \"SSO\", \"webhook\" or \"Jira\". Claude turns it into a subject with five tiers (Aware, Understand, Apply, Evaluate, Advise), study notes, videos and docs for each tier, a test per tier and flashcards. Pass a tier's test (80%) to move up.")
+                        text: qsTr("Press C and type something like \"SSO\", \"webhook\" or \"Jira\". The AI model turns it into a subject with five tiers (Aware, Understand, Apply, Evaluate, Advise), study notes, videos and docs for each tier, a test per tier and flashcards. Pass a tier's test (80%) to move up.")
                     }
                     RowLayout {
                         Layout.topMargin: 4
                         spacing: 8
                         FlatButton { kind: "primary"; glyph: ""; text: qsTr("Capture a term"); onClicked: capture.open() }
-                        FlatButton { visible: !ai.keyStored; glyph: ""; text: qsTr("Add your API key"); onClicked: settings.open() }
+                        FlatButton { visible: !ai.ready; glyph: ""; text: qsTr("Choose an AI model"); onClicked: settings.open() }
                     }
                 }
             }
