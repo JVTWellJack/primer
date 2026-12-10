@@ -1,0 +1,12 @@
+[Unit]
+Description=Primer morning reminder
+
+# Primer decides whether the reminder is due (the hour is set in Settings)
+# and sends it at most once a day, so checking every half hour through the
+# morning is enough. Persistent catches up after a late login.
+[Timer]
+OnCalendar=*-*-* 05..12:00,30:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

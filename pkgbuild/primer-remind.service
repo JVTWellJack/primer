@@ -1,0 +1,6 @@
+[Unit]
+Description=Primer morning reminder
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/primer remind

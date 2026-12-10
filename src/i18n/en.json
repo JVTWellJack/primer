@@ -1,0 +1,34 @@
+{
+  "%n subjects": {
+    "one": "%n subject",
+    "other": "%n subjects"
+  },
+  "%n questions · 80% to pass": {
+    "one": "%n question · 80% to pass",
+    "other": "%n questions · 80% to pass"
+  },
+  "Checking %n links": {
+    "one": "Checking %n link",
+    "other": "Checking %n links"
+  },
+  "%n cards to review": {
+    "one": "%n card to review",
+    "other": "%n cards to review"
+  },
+  "%n in your inbox": {
+    "one": "%n in your inbox",
+    "other": "%n in your inbox"
+  },
+  "All done for now: %n cards reviewed.": {
+    "one": "All done for now: %n card reviewed.",
+    "other": "All done for now: %n cards reviewed."
+  },
+  "Building %n": {
+    "one": "Building %n",
+    "other": "Building %n"
+  },
+  "%n cards": {
+    "one": "%n card",
+    "other": "%n cards"
+  }
+}

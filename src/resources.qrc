@@ -1,0 +1,40 @@
+<RCC>
+    <qresource prefix="/">
+        <file alias="qml/Caption.qml">qml/Caption.qml</file>
+        <file alias="qml/CaptureSheet.qml">qml/CaptureSheet.qml</file>
+        <file alias="qml/CaptureWindow.qml">qml/CaptureWindow.qml</file>
+        <file alias="qml/FlatButton.qml">qml/FlatButton.qml</file>
+        <file alias="qml/FocusTimer.qml">qml/FocusTimer.qml</file>
+        <file alias="qml/HelpOverlay.qml">qml/HelpOverlay.qml</file>
+        <file alias="qml/Icon.qml">qml/Icon.qml</file>
+        <file alias="qml/IconWell.qml">qml/IconWell.qml</file>
+        <file alias="qml/InboxPage.qml">qml/InboxPage.qml</file>
+        <file alias="qml/InputBox.qml">qml/InputBox.qml</file>
+        <file alias="qml/Logo.qml">qml/Logo.qml</file>
+        <file alias="qml/Main.qml">qml/Main.qml</file>
+        <file alias="qml/NavButton.qml">qml/NavButton.qml</file>
+        <file alias="qml/NotesView.qml">qml/NotesView.qml</file>
+        <file alias="qml/PageHeader.qml">qml/PageHeader.qml</file>
+        <file alias="qml/Panel.qml">qml/Panel.qml</file>
+        <file alias="qml/RecordPage.qml">qml/RecordPage.qml</file>
+        <file alias="qml/ResourceRow.qml">qml/ResourceRow.qml</file>
+        <file alias="qml/ReviewPage.qml">qml/ReviewPage.qml</file>
+        <file alias="qml/ScoreRing.qml">qml/ScoreRing.qml</file>
+        <file alias="qml/SettingsSheet.qml">qml/SettingsSheet.qml</file>
+        <file alias="qml/Shadow.qml">qml/Shadow.qml</file>
+        <file alias="qml/Sheet.qml">qml/Sheet.qml</file>
+        <file alias="qml/SubjectCard.qml">qml/SubjectCard.qml</file>
+        <file alias="qml/SubjectPage.qml">qml/SubjectPage.qml</file>
+        <file alias="qml/SubjectsPage.qml">qml/SubjectsPage.qml</file>
+        <file alias="qml/Tag.qml">qml/Tag.qml</file>
+        <file alias="qml/TestSheet.qml">qml/TestSheet.qml</file>
+        <file alias="qml/TextBox.qml">qml/TextBox.qml</file>
+        <file alias="qml/TierBar.qml">qml/TierBar.qml</file>
+        <file alias="qml/TierStepper.qml">qml/TierStepper.qml</file>
+        <file alias="qml/Toasts.qml">qml/Toasts.qml</file>
+        <file alias="qml/TodayPage.qml">qml/TodayPage.qml</file>
+        <file alias="qml/Toggle.qml">qml/Toggle.qml</file>
+        <file alias="qml/Style.js">qml/Style.js</file>
+        <file alias="i18n/en.json">i18n/en.json</file>
+    </qresource>
+</RCC>

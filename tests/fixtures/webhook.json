@@ -1,0 +1,67 @@
+{
+  "title": "Webhook",
+  "aka": ["HTTP callback", "web callback"],
+  "one_liner": "A webhook is a message one system sends to another's web address the moment something happens, so the other system doesn't have to keep asking.",
+  "domain": "Work Tools & Integration",
+  "prerequisites": ["HTTP basics", "APIs"],
+  "tiers": [
+    {
+      "goal": "Explain what a webhook is and why teams use them.",
+      "material": "## What it is\n\nA **webhook** is an automatic notification sent from one system to another over the web when an event happens: a Jira ticket is created, a payment succeeds, a build fails.\n\nThink of it like a **standing instruction** in a quality system: *\"when a nonconformance is raised, notify the supplier\"*. Nobody has to check; the notice is pushed.\n\n## Why it matters for security\n\nWebhooks move data between systems without a person in the loop, so an assurance engineer cares about **who can send them**, **what they carry** and **whether the receiver checks they are genuine**.",
+      "test": [
+        {"kind": "choice", "prompt": "What best describes a webhook?", "options": ["A message pushed to a URL when an event happens", "A scheduled report emailed weekly", "A firewall rule for web traffic", "A browser plug-in"], "answer": "A message pushed to a URL when an event happens", "marking": "Webhooks push event data to a receiving URL."},
+        {"kind": "choice", "prompt": "Compared with polling, a webhook…", "options": ["Sends data as soon as the event happens", "Checks for changes every minute", "Needs a person to trigger it", "Only works inside one application"], "answer": "Sends data as soon as the event happens", "marking": "Polling asks repeatedly; a webhook is pushed on the event."},
+        {"kind": "choice", "prompt": "Which is a typical webhook use?", "options": ["Posting a Slack message when a Jira ticket is created", "Encrypting a laptop disk", "Resetting a password", "Printing a report"], "answer": "Posting a Slack message when a Jira ticket is created", "marking": "Event in one tool triggers action in another."},
+        {"kind": "choice", "prompt": "Why does an assurance engineer care about webhooks?", "options": ["They move data between systems without a person checking", "They slow networks down", "They replace backups", "They are only used by attackers"], "answer": "They move data between systems without a person checking", "marking": "Automated data flows need controls."},
+        {"kind": "choice", "prompt": "What does the receiving system need to provide?", "options": ["A web address (URL) to send to", "A printer", "A VPN client", "A spreadsheet"], "answer": "A web address (URL) to send to", "marking": "The sender posts to the receiver's URL."}
+      ]
+    },
+    {
+      "goal": "Describe how a webhook request is sent and received.",
+      "material": "## How it works\n\n1. The receiver registers a **URL** with the sender.\n2. An **event** happens in the sender.\n3. The sender makes an **HTTP POST** to the URL with a **JSON payload**.\n4. The receiver replies `200 OK`, or the sender retries.\n\n```\nJira --(POST /hooks/jira, JSON)--> Receiver --> 200 OK\n```\n\n**Glossary**: *payload* (the data), *endpoint* (the URL), *signature* (proof of the sender), *retry* (sending again after a failure).",
+      "test": [
+        {"kind": "choice", "prompt": "Which HTTP method do webhooks usually use?", "options": ["POST", "GET", "DELETE", "HEAD"], "answer": "POST", "marking": "Data is sent in the body of a POST."},
+        {"kind": "choice", "prompt": "What format is a webhook payload most often in?", "options": ["JSON", "PDF", "PNG", "DOCX"], "answer": "JSON", "marking": "JSON is the common format."},
+        {"kind": "choice", "prompt": "What happens if the receiver doesn't reply 200 OK?", "options": ["The sender usually retries", "The data is printed", "The URL is deleted", "Nothing ever"], "answer": "The sender usually retries", "marking": "Most senders retry with backoff."},
+        {"kind": "choice", "prompt": "What is the 'endpoint'?", "options": ["The URL that receives the webhook", "The last event in a log", "The sender's password", "A type of firewall"], "answer": "The URL that receives the webhook", "marking": "Endpoint = receiving URL."},
+        {"kind": "choice", "prompt": "What is a webhook signature for?", "options": ["Proving the message came from the real sender", "Making the message smaller", "Translating the message", "Scheduling the message"], "answer": "Proving the message came from the real sender", "marking": "An HMAC signature proves authenticity."}
+      ]
+    },
+    {
+      "goal": "Send and receive a webhook on your own laptop.",
+      "material": "## Lab\n\nWork in `~/primer-labs/webhook/`.\n\n```bash\nmkdir -p ~/primer-labs/webhook && cd ~/primer-labs/webhook\ndocker run --rm -d --name hookbin -p 127.0.0.1:8080:8080 mendhak/http-https-echo\ncurl -X POST http://127.0.0.1:8080/hooks -H 'Content-Type: application/json' -d '{\"event\":\"ticket.created\"}'\n```\n\nYou should see your JSON echoed back. **Clean up:** `docker stop hookbin`.",
+      "test": [
+        {"kind": "choice", "prompt": "Why did the lab bind the container to 127.0.0.1?", "options": ["So only your laptop can reach it", "To make it faster", "Because Docker requires it", "To encrypt it"], "answer": "So only your laptop can reach it", "marking": "Binding to localhost keeps it off the network."},
+        {"kind": "short", "prompt": "What did the echo server show you, and what does that tell you about what a webhook receiver sees?", "options": [], "answer": "It showed the method, headers and JSON body of the request. A receiver sees everything the sender sends, including any secrets or personal data in the payload.", "marking": "Mentions headers and body; notes the receiver sees all of the payload."},
+        {"kind": "choice", "prompt": "Which command cleaned up the lab?", "options": ["docker stop hookbin", "rm -rf /", "sudo reboot", "curl -X DELETE"], "answer": "docker stop hookbin", "marking": "Stopping the --rm container removes it."},
+        {"kind": "short", "prompt": "Name one header a real webhook sender adds that the receiver should check.", "options": [], "answer": "A signature header such as X-Hub-Signature-256, which the receiver verifies with the shared secret.", "marking": "Names a signature or authentication header."}
+      ]
+    },
+    {
+      "goal": "Judge whether a webhook integration is secure.",
+      "material": "## What good looks like\n\n- HTTPS only\n- Payloads **signed** with a shared secret and **verified** by the receiver\n- Secrets stored in a vault and rotated\n- Minimal data in payloads\n- Failed deliveries logged and alerted\n\n## Evidence to ask for\n\nThe webhook configuration screen, the receiver's signature-checking code or setting, and delivery logs for a sample period.",
+      "test": [
+        {"kind": "short", "prompt": "List three controls you would expect on a webhook that sends customer data.", "options": [], "answer": "HTTPS, signed payloads verified by the receiver, and minimal data with secrets kept in a vault and rotated.", "marking": "Any three of: HTTPS, signature verification, secret management, data minimisation, logging."},
+        {"kind": "short", "prompt": "What evidence would show the receiver actually verifies signatures?", "options": [], "answer": "The code or configuration that checks the signature, plus a test where an unsigned request is rejected.", "marking": "Configuration or code, ideally plus a negative test."},
+        {"kind": "choice", "prompt": "Which is the strongest evidence?", "options": ["A test showing an unsigned request is rejected", "A policy saying webhooks are signed", "An interview with a developer", "A vendor brochure"], "answer": "A test showing an unsigned request is rejected", "marking": "A test shows the control operating."},
+        {"kind": "short", "prompt": "How could a webhook control be gamed?", "options": [], "answer": "Signature checking could be switched on in config but bypassed in code, or the shared secret could be committed to a public repository.", "marking": "A credible bypass or secret exposure."}
+      ]
+    },
+    {
+      "goal": "Explain webhook risk to a non-technical stakeholder.",
+      "material": "## In plain language\n\n\"Our systems tell each other about events automatically. If the receiving system doesn't check who is calling, someone could send fake events.\"\n\n## Sample finding\n\n**Condition:** The payments webhook receiver does not verify signatures.\n**Risk:** Forged payment confirmations could release orders.\n**Recommendation:** Verify signatures on every request and alert on failures.",
+      "test": [
+        {"kind": "short", "prompt": "Explain the risk of unsigned webhooks to a finance manager in two sentences.", "options": [], "answer": "Our systems accept automatic messages without checking who sent them. Someone could send a fake 'payment received' message and we might ship goods without being paid.", "marking": "Plain language; links to a business impact."},
+        {"kind": "short", "prompt": "Write a one-line recommendation for that finding.", "options": [], "answer": "Verify the signature on every incoming webhook and alert on any that fail.", "marking": "Actionable and specific."},
+        {"kind": "choice", "prompt": "Which part of a finding states what is wrong now?", "options": ["Condition", "Recommendation", "Owner", "Due date"], "answer": "Condition", "marking": "Condition = current state."},
+        {"kind": "short", "prompt": "What would you accept as evidence the finding is fixed?", "options": [], "answer": "A retest showing unsigned requests are rejected, plus logs showing alerts on failures.", "marking": "A retest, not just a statement."}
+      ]
+    }
+  ],
+  "flashcards": [
+    {"tier": 1, "front": "What is a webhook?", "back": "A message one system pushes to another's URL when an event happens."},
+    {"tier": 1, "front": "Webhook vs polling?", "back": "Polling asks repeatedly; a webhook is pushed on the event."},
+    {"tier": 2, "front": "Usual HTTP method for webhooks", "back": "POST"},
+    {"tier": 2, "front": "What proves a webhook came from the real sender?", "back": "A signature (usually HMAC) verified with a shared secret."}
+  ]
+}

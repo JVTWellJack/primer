@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Primer
+GenericName=Learning centre
+Comment=Capture what you hear at work and learn it from the basics up
+Exec=primer open
+Icon=primer
+Terminal=false
+Categories=Education;Office;
+Keywords=learning;study;flashcards;cyber;IT;training;CPD;
+StartupWMClass=primer
+Actions=capture;
+
+[Desktop Action capture]
+Name=Capture a term
+Exec=primer capture

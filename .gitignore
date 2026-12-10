@@ -1,0 +1,25 @@
+# Build output
+/build/
+.qmake.stash
+*.o
+
+# Packaging
+/pkgbuild/pkg/
+/pkgbuild/src/
+*.pkg.tar.*
+*.log
+
+# Editors and local files
+*.swp
+*~
+.vscode/
+.idea/
+*.user
+
+# Never commit a real workspace
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+/evidence/
+/build/tests/
