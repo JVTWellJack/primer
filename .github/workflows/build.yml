@@ -1,0 +1,123 @@
+name: Build
+
+# Every push and pull request builds and tests on Linux and Windows. Pushing a
+# version tag (v0.2.0) also packages an AppImage and a Windows zip and attaches
+# them to a GitHub release.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+env:
+  QT_VERSION: '6.8.3'
+
+jobs:
+  linux:
+    # The oldest supported Ubuntu, so the AppImage runs on as many distros as possible.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsecret-1-dev libgl1-mesa-dev libxkbcommon-dev libxkbcommon-x11-0 \
+            libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 \
+            libxcb-shape0 libxcb-xinerama0 libfuse2
+
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          cache: true
+
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+          cmake --build build --parallel
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Package AppImage
+        run: |
+          DESTDIR=AppDir cmake --install build
+          install -Dm644 pkgbuild/primer.desktop AppDir/usr/share/applications/primer.desktop
+          install -Dm644 pkgbuild/primer.svg AppDir/usr/share/icons/hicolor/scalable/apps/primer.svg
+          base=https://github.com/linuxdeploy
+          curl -fsSLo linuxdeploy "$base/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage"
+          curl -fsSLo linuxdeploy-plugin-qt "$base/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage"
+          chmod +x linuxdeploy linuxdeploy-plugin-qt
+          export QML_SOURCES_PATHS="$PWD/src/qml"
+          export EXTRA_PLATFORM_PLUGINS="libqwayland-generic.so"
+          export EXTRA_QT_PLUGINS="wayland-decoration-client;wayland-graphics-integration-client;wayland-shell-integration"
+          export LDAI_OUTPUT="Primer-${GITHUB_REF_NAME//\//-}-x86_64.AppImage"
+          ./linuxdeploy --appdir AppDir --plugin qt --output appimage
+
+      - name: Check the AppImage starts
+        run: QT_QPA_PLATFORM=offscreen ./Primer-*.AppImage version
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: primer-linux
+          path: Primer-*.AppImage
+
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          arch: win64_msvc2022_64
+          cache: true
+
+      - name: Build
+        run: |
+          cmake -S . -B build
+          cmake --build build --config Release --parallel
+
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Package zip
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory dist/Primer | Out-Null
+          Copy-Item build/Release/primer.exe dist/Primer/
+          windeployqt --release --qmldir src/qml --no-translations dist/Primer/primer.exe
+          Copy-Item LICENSE, README.md dist/Primer/
+          Copy-Item src/fonts/FONT-AWESOME-LICENSE.txt dist/Primer/
+          $name = "Primer-$($env:GITHUB_REF_NAME -replace '/', '-')-windows-x64.zip"
+          Compress-Archive dist/Primer $name
+
+      - name: Check the build starts
+        shell: pwsh
+        run: |
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          $p = Start-Process dist/Primer/primer.exe -ArgumentList version -Wait -PassThru -NoNewWindow
+          if ($p.ExitCode -ne 0) { exit 1 }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: primer-windows
+          path: Primer-*.zip
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            Primer-*.AppImage
+            Primer-*.zip
+          generate_release_notes: true

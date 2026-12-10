@@ -23,6 +23,10 @@
 #include <iostream>
 #include <string>
 
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
+
 #include "ai.h"
 #include "backend.h"
 #include "notifier.h"
@@ -216,6 +220,16 @@ int main(int argc, char *argv[]) {
         args << "open";
     const QString command = args.first();
     const bool captureWindow = command == "capture" && args.size() == 1;
+#ifdef Q_OS_WIN
+    // Primer is a windowed app on Windows, which has no console of its own;
+    // commands run from a terminal write to that terminal instead.
+    if (command != "open" && !captureWindow && AttachConsole(ATTACH_PARENT_PROCESS)) {
+        std::freopen("CONOUT$", "w", stdout);
+        std::freopen("CONOUT$", "w", stderr);
+        std::freopen("CONIN$", "r", stdin);
+        std::ios::sync_with_stdio();
+    }
+#endif
 
     if (command == "version" || command == "--version") {
         std::printf("primer %s\n", kVersion);
