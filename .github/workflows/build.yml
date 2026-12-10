@@ -52,13 +52,15 @@ jobs:
           # Primer only uses SQLite; the other SQL drivers need client libraries that aren't installed.
           find "$QT_ROOT_DIR/plugins/sqldrivers" -type f ! -name 'libqsqlite.so' -delete
           export QML_SOURCES_PATHS="$PWD/src/qml"
-          export EXTRA_PLATFORM_PLUGINS="libqwayland-generic.so"
+          export EXTRA_PLATFORM_PLUGINS="libqwayland-generic.so;libqoffscreen.so"
           export EXTRA_QT_PLUGINS="wayland-decoration-client;wayland-graphics-integration-client;wayland-shell-integration"
           export LDAI_OUTPUT="Primer-${GITHUB_REF_NAME//\//-}-x86_64.AppImage"
           ./linuxdeploy --appdir AppDir --plugin qt --output appimage
 
-      - name: Check the AppImage starts
-        run: QT_QPA_PLATFORM=offscreen ./Primer-*.AppImage version
+      - name: Check the AppImage runs
+        run: |
+          # Commands without a window use the offscreen platform, so this checks it was bundled.
+          PRIMER_HOME="$RUNNER_TEMP/primer" PRIMER_KEYRING=off ./Primer-*.AppImage today --json
 
       - uses: actions/upload-artifact@v4
         with:
@@ -90,16 +92,21 @@ jobs:
           New-Item -ItemType Directory dist/Primer | Out-Null
           Copy-Item build/Release/primer.exe dist/Primer/
           windeployqt --release --qmldir src/qml --no-translations dist/Primer/primer.exe
+          # Commands without a window use the offscreen platform, which windeployqt leaves out.
+          Copy-Item "$env:QT_ROOT_DIR/plugins/platforms/qoffscreen.dll" dist/Primer/platforms/
           Copy-Item LICENSE, README.md dist/Primer/
           Copy-Item src/fonts/FONT-AWESOME-LICENSE.txt dist/Primer/
           $name = "Primer-$($env:GITHUB_REF_NAME -replace '/', '-')-windows-x64.zip"
           Compress-Archive dist/Primer $name
 
-      - name: Check the build starts
+      - name: Check the build runs
         shell: pwsh
         run: |
-          $env:QT_QPA_PLATFORM = 'offscreen'
-          $p = Start-Process dist/Primer/primer.exe -ArgumentList version -Wait -PassThru -NoNewWindow
+          # Run from the packaged folder, so it only finds the Qt files that were deployed.
+          $env:PATH = "C:\Windows\system32;C:\Windows"
+          $env:PRIMER_HOME = "$env:RUNNER_TEMP\primer"
+          $env:PRIMER_KEYRING = 'off'
+          $p = Start-Process dist/Primer/primer.exe -ArgumentList 'today','--json' -Wait -PassThru -NoNewWindow
           if ($p.ExitCode -ne 0) { exit 1 }
 
       - uses: actions/upload-artifact@v4
