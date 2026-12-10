@@ -36,5 +36,7 @@
         <file alias="qml/Toggle.qml">qml/Toggle.qml</file>
         <file alias="qml/Style.js">qml/Style.js</file>
         <file alias="i18n/en.json">i18n/en.json</file>
+        <file alias="fonts/fa-solid-900.ttf">fonts/fa-solid-900.ttf</file>
+        <file alias="icons/primer.svg">../pkgbuild/primer.svg</file>
     </qresource>
 </RCC>

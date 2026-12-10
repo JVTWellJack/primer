@@ -4,8 +4,8 @@ pkgrel=1
 pkgdesc='Capture what you hear at work and learn it from the basics up'
 arch=('x86_64' 'aarch64')
 license=('MIT')
-depends=('qt6-base' 'qt6-declarative' 'qt6-wayland' 'libsecret' 'libnotify' 'woff2-font-awesome')
-makedepends=('gcc' 'make')
+depends=('qt6-base' 'qt6-declarative' 'qt6-wayland' 'qtkeychain-qt6')
+makedepends=('gcc' 'cmake')
 source=()
 sha256sums=()
 

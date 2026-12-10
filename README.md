@@ -20,18 +20,28 @@ Also: spaced-repetition flashcards (FSRS, as in Anki), a 25-minute focus timer
 with a 60-minute daily goal, a morning reminder, and a permanent learning record
 you can export to PDF or CSV for RPL or CPD.
 
-## Requirements
-
-Linux with Qt 6 (`qt6-base`, `qt6-declarative`, `qt6-wayland`), `libsecret`
-(for `secret-tool`), `libnotify` and Font Awesome. The installer builds an Arch
-package with `makepkg`; on other distros, build with `bin/build` and copy
-`build/primer` onto your `PATH`. You also need an Anthropic API key.
-
 ## Install
+
+Primer is a Qt 6 app. It's developed on Linux; the Windows and macOS builds use
+the same code but are less tested.
+
+**Arch Linux:**
 
 ```sh
 bin/install          # builds and installs the package; Primer appears in the launcher
 ```
+
+**Other Linux, Windows or macOS:** install Qt 6.4 or later and CMake 3.28 or
+later, then:
+
+```sh
+cmake -S . -B build
+cmake --build build
+```
+
+The program is `build/primer` (`build\primer.exe` on Windows). On Linux the
+build also needs the `libsecret` development files. If QtKeychain isn't
+installed, the build downloads and builds a pinned copy.
 
 ## Set up the API key
 
@@ -42,13 +52,15 @@ workspace with a monthly spend limit. Then either paste it in Settings, or:
 primer key set       # paste the key, press Enter
 ```
 
-The key goes into your desktop keyring under service `primer`. Primer reads it
+The key goes into the system keychain under service `primer`: the Secret
+Service keyring on Linux, Credential Manager on Windows, Keychain on macOS. Primer reads it
 from there only: never from `ANTHROPIC_API_KEY` or another tool's settings, so
 it is used by Primer and nothing else.
 
 ## Capture from anywhere
 
-`primer capture` with no text opens a small capture window. Bind it to a key in
+`primer capture` with no text opens a small capture window. Bind it to a global
+shortcut in your desktop settings. On Hyprland, add it to
 `~/.config/hypr/bindings.lua`, for example:
 
 ```lua
@@ -60,6 +72,9 @@ Or from a terminal: `primer capture "SAML" --context "SSO rollout call"`.
 Captures are built the next time Primer's window is open.
 
 ## Morning reminder
+
+Primer sends the reminder while its window is open. On Linux with systemd it
+can also send it when Primer is closed:
 
 ```sh
 systemctl --user enable --now primer-remind.timer
@@ -100,7 +115,9 @@ primer remind [--force]
 
 ## Data
 
-Everything lives in `~/.local/share/primer/primer.db` (or `$PRIMER_HOME`). Only
+Everything lives in `primer.db` in your user data folder:
+`~/.local/share/primer` on Linux, `%LOCALAPPDATA%\primer` on Windows,
+`~/Library/Application Support/primer` on macOS (or `$PRIMER_HOME`). Only
 non-sensitive terms, their context and your written test answers are sent to
 the Claude API, over TLS to api.anthropic.com.
 
@@ -108,5 +125,10 @@ the Claude API, over TLS to api.anthropic.com.
 
 ```sh
 bin/build && build/primer
-bin/test
+bin/test             # builds, then runs the tests with ctest
 ```
+
+## Credits
+
+Icons are from [Font Awesome Free](https://fontawesome.com), bundled under its
+own licence: see `src/fonts/FONT-AWESOME-LICENSE.txt`.

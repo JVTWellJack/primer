@@ -6,10 +6,18 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QEventLoop>
 #include <QProcess>
 #include <QSet>
+#include <QStandardPaths>
 #include <QUrl>
 #include <QUrlQuery>
+
+#if __has_include(<qt6keychain/keychain.h>)
+#include <qt6keychain/keychain.h>   // installed QtKeychain
+#else
+#include <qtkeychain/keychain.h>    // QtKeychain built alongside Primer
+#endif
 
 namespace {
 
@@ -117,16 +125,72 @@ const char *kSystemMarking =
 
 Ai::Ai(Store &store, QObject *parent) : QObject(parent), m_store(store), m_net(new QNetworkAccessManager(this)) {}
 
+namespace {
+
+const QString kKeyService = QStringLiteral("primer");
+const QString kKeyAccount = QStringLiteral("anthropic-api-key");
+
+// QtKeychain jobs are asynchronous; Primer asks rarely and needs the answer
+// at once, so each job runs to completion here.
+bool runJob(QKeychain::Job &job) {
+    job.setAutoDelete(false);
+    QEventLoop loop;
+    QObject::connect(&job, &QKeychain::Job::finished, &loop, &QEventLoop::quit);
+    job.start();
+    loop.exec(QEventLoop::ExcludeUserInputEvents);
+    return job.error() == QKeychain::NoError;
+}
+
+QString readKeychain() {
+    QKeychain::ReadPasswordJob job(kKeyService);
+    job.setKey(kKeyAccount);
+    return runJob(job) ? job.textData().trimmed() : QString();
+}
+
+bool writeKeychain(const QString &key) {
+    QKeychain::WritePasswordJob job(kKeyService);
+    job.setKey(kKeyAccount);
+    job.setTextData(key);
+    return runJob(job);
+}
+
+bool deleteKeychain() {
+    QKeychain::DeletePasswordJob job(kKeyService);
+    job.setKey(kKeyAccount);
+    return runJob(job) || job.error() == QKeychain::EntryNotFound;
+}
+
+#ifdef Q_OS_LINUX
+// Primer 0.1.0 stored the key with secret-tool, under attributes QtKeychain
+// doesn't use. Read it from there once, move it across, and clear the old entry.
+QString migrateLegacyKey() {
+    QProcess p;
+    p.start("secret-tool", {"lookup", "service", kKeyService, "account", kKeyAccount});
+    if (!p.waitForFinished(5000) || p.exitCode() != 0)
+        return {};
+    const QString key = QString::fromUtf8(p.readAllStandardOutput()).trimmed();
+    if (key.isEmpty() || !writeKeychain(key))
+        return key;   // still usable this session even if the move failed
+    QProcess clear;
+    clear.start("secret-tool", {"clear", "service", kKeyService, "account", kKeyAccount});
+    clear.waitForFinished(5000);
+    return key;
+}
+#endif
+
+} // namespace
+
 QString Ai::apiKey() const {
     // Tests and screenshots run with the keyring switched off, so they can
     // never pick up the real key and reach the network.
     if (qEnvironmentVariable("PRIMER_KEYRING") == "off")
         return {};
-    QProcess p;
-    p.start("secret-tool", {"lookup", "service", "primer", "account", "anthropic-api-key"});
-    if (!p.waitForFinished(5000) || p.exitCode() != 0)
-        return {};
-    return QString::fromUtf8(p.readAllStandardOutput()).trimmed();
+    const QString key = readKeychain();
+#ifdef Q_OS_LINUX
+    if (key.isEmpty() && QStandardPaths::findExecutable("secret-tool").size())
+        return migrateLegacyKey();
+#endif
+    return key;
 }
 
 bool Ai::keyStored() const {
@@ -139,22 +203,19 @@ bool Ai::saveKey(const QString &key) {
     const QString trimmed = key.trimmed();
     if (!trimmed.startsWith("sk-ant-"))
         return false;
-    QProcess p;
-    p.start("secret-tool", {"store", "--label=Primer: Anthropic API key", "service", "primer", "account", "anthropic-api-key"});
-    if (!p.waitForStarted(5000))
-        return false;
-    p.write(trimmed.toUtf8());
-    p.closeWriteChannel();
-    const bool ok = p.waitForFinished(10000) && p.exitCode() == 0;
+    const bool ok = writeKeychain(trimmed);
     m_keyState = ok ? 1 : -1;
     emit keyChanged();
     return ok;
 }
 
 bool Ai::removeKey() {
-    QProcess p;
-    p.start("secret-tool", {"clear", "service", "primer", "account", "anthropic-api-key"});
-    const bool ok = p.waitForFinished(5000);
+    const bool ok = deleteKeychain();
+#ifdef Q_OS_LINUX
+    QProcess legacy;   // or a 0.1.0 key would be migrated straight back
+    legacy.start("secret-tool", {"clear", "service", kKeyService, "account", kKeyAccount});
+    legacy.waitForFinished(5000);
+#endif
     m_keyState = -1;
     emit keyChanged();
     return ok;

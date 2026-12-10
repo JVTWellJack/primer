@@ -2,15 +2,15 @@
 
 #include <QDate>
 #include <QDir>
+#include <QApplication>
 #include <QFont>
-#include <QGuiApplication>
+#include <QFontDatabase>
 #include <QIcon>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkAccessManager>
 #include <QNetworkRequest>
-#include <QProcess>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQmlNetworkAccessManagerFactory>
@@ -25,6 +25,7 @@
 
 #include "ai.h"
 #include "backend.h"
+#include "notifier.h"
 #include "store.h"
 #include "theme.h"
 #include "translator.h"
@@ -56,8 +57,9 @@ void usage(FILE *to) {
         "  key remove                    Remove it from the keyring\n"
         "  key status                    Say whether a key is stored\n"
         "  version                       Print the version\n\n"
-        "Data lives in ~/.local/share/primer, or $PRIMER_HOME when set. The API key\n"
-        "lives in the desktop keyring under service \"primer\" and is used by Primer only.\n",
+        "Data lives in your user data folder (~/.local/share/primer on Linux,\n"
+        "%LOCALAPPDATA%\\primer on Windows), or $PRIMER_HOME when set. The API key lives in\n"
+        "the system keychain under service \"primer\" and is used by Primer only.\n",
         to);
 }
 
@@ -104,7 +106,7 @@ void printJson(const QVariant &v) {
 }
 
 // Sends the morning notification at most once a day, at or after the hour
-// set in Settings. Called by the systemd timer and by the open window.
+// set in Settings. Called by the open window, and on Linux by the systemd timer.
 bool remind(Store &store, Backend &backend, bool force) {
     const QString today = QDate::currentDate().toString(Qt::ISODate);
     const int hour = backend.remindHour();
@@ -112,8 +114,7 @@ bool remind(Store &store, Backend &backend, bool force) {
         return false;
     store.setSetting("lastReminder", today);
     const int goal = backend.dailyGoal();
-    QProcess::startDetached("notify-send", {"--app-name=Primer", "--icon=primer",
-                                            QObject::tr("Primer: today's goal is %1 minutes").arg(goal), backend.digest()});
+    notify(QObject::tr("Primer: today's goal is %1 minutes").arg(goal), backend.digest());
     return true;
 }
 
@@ -228,12 +229,12 @@ int main(int argc, char *argv[]) {
     if (headless)
         qputenv("QT_QPA_PLATFORM", "offscreen");
 
-    QGuiApplication app(argc, argv);
+    QApplication app(argc, argv);   // QApplication, not QGuiApplication: the tray notifications need widgets
     app.setApplicationName("primer");
     app.setApplicationDisplayName("Primer");
     app.setApplicationVersion(kVersion);
     app.setDesktopFileName("primer");
-    app.setWindowIcon(QIcon::fromTheme("primer"));
+    app.setWindowIcon(QIcon::fromTheme("primer", QIcon(":/icons/primer.svg")));
 
     Store store(dataDirectory());
     if (!store.isOpen())
@@ -249,6 +250,8 @@ int main(int argc, char *argv[]) {
     Translator translator;
     app.installTranslator(&translator);
     // PRIMER_THEME_DIR renders with another Omarchy theme, for visual checks.
+    // The icon font ships inside the program, so icons show on any system.
+    QFontDatabase::addApplicationFont(":/fonts/fa-solid-900.ttf");
     Theme theme(qEnvironmentVariable("PRIMER_THEME_DIR"));
     QFont font(theme.uiFont());
     font.setPixelSize(13);
@@ -280,7 +283,7 @@ int main(int argc, char *argv[]) {
         });
         QTimer::singleShot(1500, window, [window, shot] {
             window->grabWindow().save(shot.section(',', 0, 0));
-            QGuiApplication::quit();
+            QApplication::quit();
         });
         return app.exec();
     }
