@@ -25,13 +25,18 @@ you can export to PDF or CSV for RPL or CPD.
 Primer is a Qt 6 app. It's developed on Linux; the Windows and macOS builds use
 the same code but are less tested.
 
+**Download:** the [Releases page](https://github.com/JVTWellJack/primer/releases)
+has an AppImage for any 64-bit Linux (make it executable and run it) and a zip
+for 64-bit Windows (unzip it and run `primer.exe`). The Windows build is new,
+so please report anything that doesn't work.
+
 **Arch Linux:**
 
 ```sh
 bin/install          # builds and installs the package; Primer appears in the launcher
 ```
 
-**Other Linux, Windows or macOS:** install Qt 6.4 or later and CMake 3.28 or
+**From source on other Linux, Windows or macOS:** install Qt 6.4 or later and CMake 3.28 or
 later, then:
 
 ```sh
