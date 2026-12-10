@@ -71,7 +71,7 @@ jobs:
           # Commands without a window use the offscreen platform, so this checks it was bundled.
           PRIMER_HOME="$RUNNER_TEMP/primer" PRIMER_KEYRING=off ./Primer-*.AppImage today --json
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: primer-linux
           path: Primer-*.AppImage
@@ -118,7 +118,7 @@ jobs:
           $p = Start-Process dist/Primer/primer.exe -ArgumentList 'today','--json' -Wait -PassThru -NoNewWindow
           if ($p.ExitCode -ne 0) { exit 1 }
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: primer-windows
           path: Primer-*.zip
